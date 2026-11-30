@@ -1,4 +1,5 @@
 import { waitForStudyRequest } from './studyGeneration'
+import { createWorker } from 'tesseract.js'
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
 
 export const MAX_SOURCE_LENGTH = 1000000
@@ -7,8 +8,13 @@ export const STUDY_UPLOAD_ACCEPT = '.pdf,.docx,.pptx,.odt,.odp,.ods,.xlsx,.txt,.
 export const canReadStudyUpload = (file:File) => STUDY_UPLOAD_ACCEPT.split(',').includes('.'+file.name.split('.').pop()?.toLowerCase()) || file.type.startsWith('text/')
 type UploadOptions = {ocr?: (image: string, signal?: AbortSignal) => Promise<string>; onProgress?: (message: string) => void; signal?: AbortSignal}
 const requireOCR = (options: UploadOptions) => {
-  if (!options.ocr) throw new Error('Enable AI OCR to read photos or scanned PDF pages. Images are sent to Mistral and use your AI allowance.')
+  if (!options.ocr) throw new Error('OCR is unavailable. Choose another file or paste its contents.')
   return options.ocr
+}
+async function runTesseract(canvas: HTMLCanvasElement, signal?: AbortSignal): Promise<string> {
+  const worker=await createWorker('eng')
+  try { signal?.throwIfAborted(); return (await worker.recognize(canvas)).data.text.trim() }
+  finally { await worker.terminate() }
 }
 function canvasImage(canvas: HTMLCanvasElement): string {
   const image = canvas.toDataURL('image/jpeg', 0.85)
@@ -58,8 +64,11 @@ export async function readStudyUpload(file: File, options: UploadOptions = {}): 
     options.onProgress?.('Preparing image for AI OCR...')
     const image = await prepareImage(file)
     options.signal?.throwIfAborted()
-    options.onProgress?.('Reading image with AI OCR...')
-    text = await ocr(image, options.signal)
+    options.onProgress?.('Reading image with Tesseract OCR...')
+    const bitmap=await createImageBitmap(file),canvas=document.createElement('canvas')
+    canvas.width=bitmap.width;canvas.height=bitmap.height;canvas.getContext('2d')?.drawImage(bitmap,0,0);bitmap.close()
+    text=await runTesseract(canvas,options.signal)
+    if(!text){options.onProgress?.('Trying Gemini OCR...');text=await ocr(image,options.signal)}
   } else if (extension === 'docx') {
     const mammoth = await import('mammoth')
     text = (await mammoth.extractRawText({ arrayBuffer: await file.arrayBuffer() })).value
@@ -90,7 +99,7 @@ export async function readStudyUpload(file: File, options: UploadOptions = {}): 
       for (const page of pages) {
         options.signal?.throwIfAborted()
         if (page.scanned) {
-          options.onProgress?.(`AI OCR: PDF page ${page.number} of ${pdf.numPages}...`)
+          options.onProgress?.(`Tesseract OCR: PDF page ${page.number} of ${pdf.numPages}...`)
           const original = await pdf.getPage(page.number), base = original.getViewport({scale:1})
           const viewport = original.getViewport({scale:1600 / Math.max(base.width,base.height)})
           const canvas = document.createElement('canvas'); canvas.width = Math.round(viewport.width); canvas.height = Math.round(viewport.height)
@@ -102,7 +111,8 @@ export async function readStudyUpload(file: File, options: UploadOptions = {}): 
           try { await render.promise } finally { options.signal?.removeEventListener('abort',cancel) }
           options.signal?.throwIfAborted()
           if(ocrRequests++)await waitForStudyRequest(options.signal)
-          page.text = (await requireOCR(options)(canvasImage(canvas),options.signal)) || page.text
+          page.text=await runTesseract(canvas,options.signal)
+          if(!page.text){options.onProgress?.(`Gemini OCR: PDF page ${page.number} of ${pdf.numPages}...`);page.text=await requireOCR(options)(canvasImage(canvas),options.signal)}
           original.cleanup()
         }
         text += page.text + '\n\n'

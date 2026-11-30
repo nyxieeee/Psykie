@@ -10,10 +10,11 @@ const key = env.VITE_SUPABASE_PUBLISHABLE_KEY || env.VITE_SUPABASE_ANON_KEY
 let privateKey = key?.startsWith('sb_secret_') || false
 if (key?.startsWith('eyJ')) { try { privateKey ||= JSON.parse(Buffer.from(key.split('.')[1], 'base64url').toString()).role === 'service_role' } catch { /* Checked below. */ } }
 report('Supabase public key', !missing(key) && !privateKey, privateKey ? 'Use the publishable key, never a secret/service-role key.' : 'Paste the publishable key into VITE_SUPABASE_PUBLISHABLE_KEY.')
-report('Mistral API key', !missing(env.MISTRAL_API_KEY), 'Create a Mistral Studio API key and paste it into MISTRAL_API_KEY.')
+report('Groq API key', !missing(env.GROQ_API_KEY), 'Create a GroqCloud API key and paste it into GROQ_API_KEY.')
+report('Gemini API key', !missing(env.GEMINI_API_KEY), 'Create a Google AI Studio API key and paste it into GEMINI_API_KEY.')
 const origins = (env.ALLOWED_ORIGINS || '').split(',').map(value => value.trim()).filter(Boolean)
 report('Allowed app origins', origins.length > 0 && origins.every(origin => {try {const url=new URL(origin);return url.origin === origin && ['http:','https:'].includes(url.protocol)} catch {return false}}), 'Use exact origins separated by commas, such as http://localhost:5173.')
-const exposedSecrets = Object.keys(env).filter(key => key.startsWith('VITE_') && /MISTRAL|SERVICE_ROLE|SECRET/i.test(key) && env[key])
+const exposedSecrets = Object.keys(env).filter(key => key.startsWith('VITE_') && /GROQ|GEMINI|SERVICE_ROLE|SECRET/i.test(key) && env[key])
 report('Server secrets excluded from browser settings', exposedSecrets.length === 0, 'Remove secret values from VITE_-prefixed variables.')
 if ((process.argv.includes('--preflight') || process.argv.includes('--live')) && validUrl) {
   for (const origin of origins) {
@@ -33,13 +34,14 @@ if ((process.argv.includes('--preflight') || process.argv.includes('--live')) &&
 if (process.argv.includes('--live') && !failures) {
   for (const service of [
     { name: 'Supabase public API', url: env.VITE_SUPABASE_URL.replace(/\/$/,'')+'/auth/v1/settings', headers: {apikey:key} },
-    { name: 'Mistral API key', url: 'https://api.mistral.ai/v1/models', headers: {Authorization:'Bearer '+env.MISTRAL_API_KEY} },
+    { name: 'Groq API key', url: 'https://api.groq.com/openai/v1/models', headers: {Authorization:'Bearer '+env.GROQ_API_KEY} },
+    { name: 'Gemini API key', url: 'https://generativelanguage.googleapis.com/v1beta/models?key='+encodeURIComponent(env.GEMINI_API_KEY), headers: {} },
   ]) {
     try { const response = await fetch(service.url,{headers:service.headers,signal:AbortSignal.timeout(15000)});report(service.name,response.ok,'Request returned HTTP '+response.status+'. Check the corresponding key/account.') }
     catch { report(service.name,false,'Could not reach the service. Check network access and configuration.') }
   }
 }
 console.log('\nNo key values were printed. This check does not deploy functions, apply migrations, or verify social provider setup.')
-console.log('Model names and API keys do not prove free billing. Confirm Free mode and disable pay-as-you-go in Mistral Admin; account limits determine model/tool access.')
+console.log('Model names and API keys do not prove provider quota or billing status. Confirm current model access and usage limits in each provider console.')
 if (!process.argv.includes('--live')) console.log('After filling the values, optional credential check: npm run setup:check -- --live (no AI generation).')
 process.exitCode = failures ? 1 : 0
