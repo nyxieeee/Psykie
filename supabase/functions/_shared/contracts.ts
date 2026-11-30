@@ -3,7 +3,7 @@ export type AITask = 'summary' | 'flashcards' | 'quiz' | 'reviewer'
 export type AIQuestion = { question: string; options: string[]; correct: number; explanation: string; format?: 'identification' | 'fill-blank' }
 export type QuizOptions = { style: 'multiple-choice' | 'true-false' | 'scenario' | 'mixed' | 'case-study' | 'research' | 'ethics' | 'identification' | 'fill-blank'; difficulty: 'easy' | 'medium' | 'hard' | 'board' }
 export type AIDraft = { title: string; summary: string; keyPoints: string[]; cards: { question: string; answer: string }[]; questions: AIQuestion[] }
-export type ResearchResult = { id: string; title: string; url: string; domain: string; source: string; kind: 'journal' | 'guidance' | 'resource'; summary: string; relevance: string; retrievedAt: string }
+export type ResearchResult = { id: string; title: string; url: string; domain: string; source: string; kind: 'journal' | 'guidance' | 'resource' | 'web'; summary: string; relevance: string; retrievedAt: string }
 export type ResearchResponse = { query: string; results: ResearchResult[]; notice: string }
 export const TRUSTED_SOURCES = [
   { domain: 'pubmed.ncbi.nlm.nih.gov', name: 'PubMed', kind: 'journal' },
@@ -25,6 +25,12 @@ export function trustedSource(value: string) {
     if (url.protocol !== 'https:' || url.username || url.password || url.port) return undefined
     return TRUSTED_SOURCES.find(source => url.hostname === source.domain || url.hostname.endsWith('.' + source.domain))
   } catch { return undefined }
+}
+export function isValidResearchUrl(value: string) {
+  try {
+    const url = new URL(value)
+    return url.protocol === 'https:' && !url.username && !url.password && !url.port && !!url.hostname
+  } catch { return false }
 }
 export function validateDraft(value: unknown, task: AITask, limits: {questions?:number;cards?:number;summary?:number;keyPoints?:number} = {}): AIDraft {
   const data = value as AIDraft

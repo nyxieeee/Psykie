@@ -2,7 +2,7 @@ import { plainText } from '../../supabase/functions/_shared/plainText'
 import { useAuthStore } from '../store/useAuthStore'
 import { requireSupabase, supabaseConfigured } from './supabase'
 import { AIServiceError, aiErrorMessage } from './aiErrors'
-import { AITask, AIDraft, QuizOptions, ResearchResponse, trustedSource, validateDraft } from '../../supabase/functions/_shared/contracts'
+import { AITask, AIDraft, QuizOptions, ResearchResponse, isValidResearchUrl, validateDraft } from '../../supabase/functions/_shared/contracts'
 export type { AITask, AIDraft, AIQuestion, QuizOptions, ResearchResult, ResearchResponse } from '../../supabase/functions/_shared/contracts'
 export { TRUSTED_SOURCES } from '../../supabase/functions/_shared/contracts'
 export const aiConfigured = supabaseConfigured
@@ -23,7 +23,7 @@ export async function chatWithMindy(messages: { role: 'user' | 'assistant'; cont
   const data = await invoke('psykie-ai', { action: 'chat', messages, liveResearch }, signal)
   if (typeof data?.answer !== 'string' || !data.answer.trim()) throw new Error('Mindy returned an empty response. Please try again.')
   const status=['off','used','empty','unavailable'].includes(data.research?.status)?data.research.status:'off'
-  const sources=Array.isArray(data.research?.sources)?data.research.sources.filter((source:any)=>source&&typeof source.title==='string'&&typeof source.source==='string'&&typeof source.url==='string'&&trustedSource(source.url)):[]
+  const sources=Array.isArray(data.research?.sources)?data.research.sources.filter((source:any)=>source&&typeof source.title==='string'&&typeof source.source==='string'&&typeof source.url==='string'&&isValidResearchUrl(source.url)):[]
   return {answer:plainText(data.answer),research:{status,sources}}
 }
 export async function generateAIDraft(task: AITask, text: string, category: string, count: number, signal?: AbortSignal, quizOptions?: QuizOptions): Promise<AIDraft> {
@@ -37,6 +37,6 @@ export async function extractImageText(image: string, signal?: AbortSignal): Pro
 export async function searchTrustedResearch(query: string, signal?: AbortSignal): Promise<ResearchResponse> {
   const data = await invoke('psykie-research', { query }, signal)
   if (!data || !Array.isArray(data.results) || typeof data.notice !== 'string') throw new Error('The search service returned an invalid response.')
-  const results = data.results.filter((result: any) => result && typeof result.url === 'string' && trustedSource(result.url) && typeof result.title === 'string' && typeof result.summary === 'string' && typeof result.relevance === 'string')
+  const results = data.results.filter((result: any) => result && typeof result.url === 'string' && isValidResearchUrl(result.url) && typeof result.title === 'string' && typeof result.summary === 'string' && typeof result.relevance === 'string')
   return { ...data, results }
 }
